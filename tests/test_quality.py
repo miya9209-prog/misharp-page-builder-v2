@@ -1,6 +1,7 @@
 """로컬 무API 회귀 테스트: 상품 정보 반영, 문법, 원고 품질 게이트, 출력 형식."""
 import ast
 import io
+from html import escape
 import json
 import re
 import unittest
@@ -30,7 +31,7 @@ def app_functions():
     from docx.oxml.ns import qn
     from docx.shared import Pt
     from quality_engine import fact_report
-    namespace = dict(json=json, io=io, re=re, TIP_PROFILES=TIP_PROFILES,
+    namespace = dict(json=json, io=io, re=re, escape=escape, TIP_PROFILES=TIP_PROFILES,
                      fact_report=fact_report, check_quality=check_quality, check_structure=check_structure,
                      build_editorial_brief=build_editorial_brief, editorial_issues=editorial_issues,
                      score_editorial=score_editorial, soften_unverified_claims=soften_unverified_claims,

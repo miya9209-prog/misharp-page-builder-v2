@@ -2,6 +2,7 @@ import base64
 import io
 import os
 from hashlib import sha256
+from html import escape
 import json
 import mimetypes
 import re
@@ -14,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
 from openai import OpenAI, RateLimitError
-from spec_document import FIELDS, extract_document, split_products
+from spec_document import FIELDS, export_hwpx, extract_document, split_products
 
 # V5 startup compatibility: keep the editorial engine in this script so a stale
 # quality_engine.py left on Streamlit Cloud cannot prevent the app from starting.
@@ -788,6 +789,7 @@ def format_measurement_lines(lines):
     formatted = []
     for line in lines:
         line = re.sub(r"\s+단위:cm$", "", line).strip()
+        line = escape(line)
         for label in ["XL", "L", "M", "S", "F"]:
             line = re.sub(rf"\s+{label}\s+", f"<br>{label} ", line)
         line = re.sub(r"\s+", " ", line)
@@ -1348,15 +1350,15 @@ def normalize_generated(result, data):
 # ─────────────────────────────────────────────
 
 def render_text_source(structured):
-    rec_lines = ''.join([f"▪ {x}<br>\n" for x in structured['recommend_lines']])
-    review_lines = ''.join([f'{x}<br>\n' for x in structured['review_lines']])
+    rec_lines = ''.join([f"▪ {escape(x)}<br>\n" for x in structured['recommend_lines']])
+    review_lines = ''.join([f'{escape(x)}<br>\n' for x in structured['review_lines']])
 
     faq_parts = []
     for idx, faq in enumerate(structured['faqs']):
         q = re.sub(r"^(?:Q\.\s*)+", "", faq['q']).strip()
         a = re.sub(r"^(?:A\.\s*)+", "", faq['a']).strip()
-        faq_parts.append(f"Q. {q}<br>\n")
-        faq_parts.append(f"A. {a}<br>\n")
+        faq_parts.append(f"Q. {escape(q)}<br>\n")
+        faq_parts.append(f"A. {escape(a)}<br>\n")
         if idx < len(structured['faqs']) - 1:
             faq_parts.append("<br>\n")
     faq_lines = "".join(faq_parts)
@@ -1394,11 +1396,11 @@ def render_subsc_html(data, structured):
     md = structured["md_sections"]
 
     def join_md(lines):
-        return "".join(part + "<br>\n" for x in lines for part in natural_wrap(x, max_chars=24))
+        return "".join(escape(part) + "<br>\n" for x in lines for part in natural_wrap(x, max_chars=24))
 
     return (
         '<div id="subsc">\n'
-        "<h3>" + data["display_name"] + "</h3>\n"
+        "<h3>" + escape(data["display_name"]) + "</h3>\n"
         "<p>\n"
         '<strong style="font-weight:700 !important;">[이 상품을 초이스한 이유입니다.]</strong><br>\n'
         + join_md(md["choice"])
@@ -1420,7 +1422,7 @@ def build_subtap_html(data, material_desc_lines):
     washing = (data["washing"] or "").strip() or "상품 케어라벨의 세탁 안내를 확인해 주세요."
     size_tip = (data["size"] or "").strip() or "표기된 실측을 평소 입는 옷과 비교해 주세요."
     measurement_html = format_measurement_lines(data["measurement_lines"])
-    desc_html = "<br>\n\t\t\t\t\t\t\t\t\t".join(material_desc_lines) + "<br>"
+    desc_html = "<br>\n\t\t\t\t\t\t\t\t\t".join(map(escape, material_desc_lines)) + "<br>"
 
     return (
         '<div id="Subtap">\n'
@@ -1434,12 +1436,12 @@ def build_subtap_html(data, material_desc_lines):
         '\t\t\t\t\t<ul class="group-list">\n'
         "\t\t\t\t\t\t<li>\n"
         '\t\t\t\t\t\t\t<a href="#">\n'
-        "\t\t\t\t\t\t\t\t<h3>소재 : " + material_line + "</h3>\n"
+        "\t\t\t\t\t\t\t\t<h3>소재 : " + escape(material_line) + "</h3>\n"
         "\t\t\t\t\t\t\t\t<p>\n"
         "\t\t\t\t\t\t\t\t\t" + desc_html + "\n"
         "\t\t\t\t\t\t\t\t</p>\n"
         "\t\t\t\t\t\t\t\t<h3>세탁방법</h3>\n"
-        "\t\t\t\t\t\t\t\t<p>" + washing + "</p>\n"
+        "\t\t\t\t\t\t\t\t<p>" + escape(washing) + "</p>\n"
         "\t\t\t\t\t\t\t</a>\n"
         "\t\t\t\t\t\t</li>\n"
         "\t\t\t\t\t</ul>\n"
@@ -1452,7 +1454,7 @@ def build_subtap_html(data, material_desc_lines):
         "\t\t\t\t\t\t<li>\n"
         '\t\t\t\t\t\t\t<a href="#">\n'
         "\t\t\t\t\t\t\t\t<h3>사이즈 TIP</h3>\n"
-        "\t\t\t\t\t\t\t\t<p>" + size_tip + "</p>\n"
+        "\t\t\t\t\t\t\t\t<p>" + escape(size_tip) + "</p>\n"
         "\t\t\t\t\t\t\t\t<h3>길이 TIP</h3>\n"
         "\t\t\t\t\t\t\t\t<p>실제 기장감은 키와 체형에 따라 달라집니다.\n"
         "<br> 입력된 상품의 총장 및 실측사이즈를 참고해 주세요.</p>\n"
@@ -1568,7 +1570,8 @@ content = document.getvalue() if document else SAMPLE_SPEC.encode()
 source = (document.name if document else "demo.txt", sha256(content).hexdigest())
 if st.session_state.get("spec_source") != source:
     try:
-        parsed = split_products(extract_document(source[0], content))
+        source_text = extract_document(source[0], content)
+        parsed = split_products(source_text)
         if not parsed:
             raise ValueError("읽을 수 있는 상품 정보가 없습니다.")
     except Exception:
@@ -1576,6 +1579,7 @@ if st.session_state.get("spec_source") != source:
         st.stop()
     st.session_state.spec_source = source
     st.session_state.spec_products = parsed
+    st.session_state.spec_text = source_text
 
 products = st.session_state.spec_products
 st.subheader("상품 선택")
@@ -1586,6 +1590,8 @@ if not spec.get("product_name"):
     st.info("상품명을 찾지 못했습니다. 문서에 여러 상품이 있다면 각 상품의 첫 줄을 ‘상품명: 이름’으로 표시해 주세요.")
 fields = {}
 st.subheader("읽어온 상품 정보")
+with st.expander("문서에서 추출된 원문"):
+    st.text(st.session_state.spec_text)
 for field in ("product_name", "material", "measurements", "country"):
     label = FIELDS[field][0]
     fields[field] = st.text_area(label, value=spec.get(field, ""), key=f"{prefix}_{field}", height=75)
@@ -1656,7 +1662,13 @@ if result_key in st.session_state:
                 st.write("검수 · " + warning)
     output = st.text_area("완성 원고", height=720, key=result_key)
     stem = re.sub(r'[^\w.-]+', "_", data["display_name"]).strip("._") or "misharp"
-    left, right = st.columns(2)
+    left, middle, right = st.columns(3)
+    try:
+        hwpx_data = export_hwpx(output)
+    except Exception:
+        st.warning("HWPX를 만들 수 없습니다. TXT와 Word 문서는 다운로드할 수 있습니다.")
+    else:
+        middle.download_button("한글 HWPX 다운로드", hwpx_data, file_name=f"{stem}.hwpx", mime="application/hwp+zip")
     left.download_button("TXT 다운로드", output, file_name=f"{stem}.txt", mime="text/plain")
     right.download_button("Word 문서 다운로드", result_to_docx_bytes(output), file_name=f"{stem}.docx",
                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")

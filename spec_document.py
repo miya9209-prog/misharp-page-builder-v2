@@ -112,3 +112,14 @@ def split_products(text):
     if current:
         products.append(current)
     return products
+
+
+def export_hwpx(text):
+    from hwpx import HwpxDocument
+
+    document = HwpxDocument.new()
+    for line in text.splitlines():
+        document.add_paragraph(line)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
